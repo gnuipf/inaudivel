@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nuke DB</title>
+
+<link rel="icon" type="image/png" href="favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&display=swap" rel="stylesheet">
+
+<style>
+body {
+  margin:0;
+  background:black;
+  color:#d4af37;
+  font-family:Arial, sans-serif;
+  font-size:14px;
+}
+
+.logo {
+  text-align:center;
+  padding:10px 0;
+}
+
+.logo img {
+  max-width:220px;
+}
+
+.controls {
+  display:flex;
+  justify-content:center;
+  gap:6px;
+  padding:8px;
+  flex-wrap:wrap;
+}
+
+input, select {
+  background:black;
+  border:1px solid #ff0000;
+  color:#d4af37;
+  padding:4px;
+  width:160px;
+  text-align:center;
+  font-size:14px;
+}
+
+button {
+  background:black;
+  border:1px solid #ff0000;
+  color:#d4af37;
+  padding:5px 10px;
+  cursor:pointer;
+  font-family:'Cinzel', serif;
+  font-size:14px;
+  min-width:130px;
+}
+
+button:hover {
+  background:#ff0000;
+  color:black;
+}
+
+.pagination-wrapper {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  margin:8px 0;
+  font-family:'Cinzel', serif;
+}
+
+.page-info {
+  font-size:14px;
+  margin-bottom:4px;
+}
+
+.pagination-buttons {
+  display:flex;
+  justify-content:center;
+  gap:6px;
+}
+
+.table-wrapper {
+  padding:10px;
+  overflow-x:auto;
+}
+
+table {
+  border-collapse:collapse;
+  margin:auto;
+  table-layout:fixed;
+  width:650px;
+}
+
+th, td {
+  border:1px solid #ff0000;
+  padding:8px;
+  text-align:center;
+  font-size:14px;
+  width:25%;
+}
+
+th {
+  font-weight:bold;
+  cursor:pointer;
+  user-select:none;
+  font-family:'Cinzel', serif;
+}
+
+.sort {
+  font-size:12px;
+  margin-left:4px;
+}
+</style>
+</head>
+
+<body>
+
+<!-- LOGO -->
+<div class="logo">
+  <img src="logonv.png" alt="logo">
+</div>
+
+<!-- CONTROLES -->
+<div class="controls">
+  <input id="search" placeholder="PROCURE">
+
+  <select id="typeFilter">
+    <option value="">TODOS OS TIPOS</option>
+  </select>
+
+  <button id="btnSearch">BUSCAR</button>
+  <button id="btnAll">ALL</button>
+</div>
+
+<!-- PAGINAÇÃO TOPO -->
+<div class="pagination-wrapper">
+  <div id="infoTop" class="page-info"></div>
+
+  <div class="pagination-buttons">
+    <button id="prevTop">ANTERIOR</button>
+    <button id="nextTop">PRÓXIMO</button>
+  </div>
+</div>
+
+<div class="table-wrapper">
+<table>
+  <thead>
+    <tr>
+      <th data-key="banda">BANDA <span id="icon-banda">▲</span></th>
+      <th data-key="album">ÁLBUM <span id="icon-album">▲</span></th>
+      <th data-key="tipo">TIPO <span id="icon-tipo">▲</span></th>
+      <th data-key="data">DATA <span id="icon-data">▲</span></th>
+    </tr>
+  </thead>
+
+  <tbody id="tableBody"></tbody>
+</table>
+</div>
+
+<!-- PAGINAÇÃO BASE -->
+<div class="pagination-wrapper">
+  <div id="infoBottom" class="page-info"></div>
+
+  <div class="pagination-buttons">
+    <button id="prevBottom">ANTERIOR</button>
+    <button id="nextBottom">PRÓXIMO</button>
+  </div>
+</div>
+
+<script src="data.js"></script>
+
+<script>
+let filtered = [];
+let currentPage = 1;
+const PER_PAGE = 50;
+
+let sortState = {
+  banda: true,
+  album: true,
+  tipo: true,
+  data: true
+};
+
+const body = document.getElementById('tableBody');
+const search = document.getElementById('search');
+const typeFilter = document.getElementById('typeFilter');
+
+window.addEventListener('load', () => {
+
+  filtered = [...data];
+  initTypes();
+  render();
+
+  document.getElementById('btnSearch').onclick = applyFilters;
+  document.getElementById('btnAll').onclick = resetFilters;
+
+  document.querySelectorAll('th').forEach(th => {
+    th.addEventListener('click', () => sortTable(th.dataset.key));
+  });
+
+  document.getElementById('prevTop').onclick = () => changePage(-1);
+  document.getElementById('nextTop').onclick = () => changePage(1);
+  document.getElementById('prevBottom').onclick = () => changePage(-1);
+  document.getElementById('nextBottom').onclick = () => changePage(1);
+});
+
+/* TIPOS */
+function initTypes() {
+  const types = [...new Set(data.map(d => d.work_type ?? d.tipo ?? ''))]
+    .filter(Boolean)
+    .sort();
+
+  types.forEach(t => {
+    const opt = document.createElement('option');
+    opt.value = t;
+    opt.textContent = t.toUpperCase();
+    typeFilter.appendChild(opt);
+  });
+}
+
+/* NORMALIZA */
+function normalize(d) {
+  return {
+    banda: d.banda ?? '',
+    album: d.album ?? d.titulo ?? '',
+    tipo: (d.work_type ?? d.tipo ?? '').toUpperCase(),
+    data: d.data ?? ''
+  };
+}
+
+/* BUSCA */
+function applyFilters() {
+  const q = search.value.toLowerCase().trim();
+  const type = typeFilter.value;
+
+  filtered = data.filter(d => {
+    const banda = (d.banda || '').toLowerCase();
+    const album = (d.album || d.titulo || '').toLowerCase();
+    const dataStr = (d.data || '');
+    const tipo = (d.work_type || d.tipo || '');
+
+    return (
+      (banda.includes(q) || album.includes(q) || dataStr.includes(q)) &&
+      (!type || tipo === type)
+    );
+  });
+
+  currentPage = 1;
+  render();
+}
+
+/* RESET */
+function resetFilters() {
+  search.value = '';
+  typeFilter.value = '';
+  filtered = [...data];
+  currentPage = 1;
+  render();
+}
+
+/* ORDENAÇÃO */
+function sortTable(key) {
+  sortState[key] = !sortState[key];
+  const asc = sortState[key];
+
+  updateIcons(key, asc);
+
+  filtered.sort((a, b) => {
+    let A = normalize(a)[key];
+    let B = normalize(b)[key];
+
+    if (key === 'data') {
+      return asc
+        ? new Date(A) - new Date(B)
+        : new Date(B) - new Date(A);
+    }
+
+    A = (A || '').toString();
+    B = (B || '').toString();
+
+    return asc
+      ? A.localeCompare(B)
+      : B.localeCompare(A);
+  });
+
+  currentPage = 1;
+  render();
+}
+
+/* ÍCONES */
+function updateIcons(active, asc) {
+  const keys = ['banda','album','tipo','data'];
+
+  keys.forEach(k => {
+    const el = document.getElementById('icon-' + k);
+
+    if (k !== active) {
+      el.textContent = '▲';
+    } else {
+      el.textContent = asc ? '▲' : '▼';
+    }
+  });
+}
+
+/* PAGINAÇÃO */
+function changePage(step) {
+  const maxPage = Math.ceil(filtered.length / PER_PAGE);
+
+  currentPage += step;
+
+  if (currentPage < 1) currentPage = 1;
+  if (currentPage > maxPage) currentPage = maxPage;
+
+  render();
+}
+
+/* RENDER */
+function render() {
+  body.innerHTML = '';
+
+  const total = filtered.length;
+  const start = (currentPage - 1) * PER_PAGE;
+  const end = Math.min(start + PER_PAGE, total);
+
+  filtered.slice(start, end).forEach(d => {
+    const item = normalize(d);
+
+    body.innerHTML += `
+      <tr>
+        <td>${item.banda}</td>
+        <td>${item.album}</td>
+        <td>${item.tipo}</td>
+        <td>${item.data.split('-').reverse().join('/')}</td>
+      </tr>
+    `;
+  });
+
+  const maxPage = Math.max(1, Math.ceil(total / PER_PAGE));
+
+  const info =
+    `Página ${currentPage} / ${maxPage} — Mostrando ${start + 1}-${end} de ${total}`;
+
+  document.getElementById('infoTop').textContent = info;
+  document.getElementById('infoBottom').textContent = info;
+}
+</script>
+
+</body>
+</html>
